@@ -406,3 +406,29 @@ test_that("group effect with group_col; plots build; scatter NULL with one read"
   expect_no_error(ggplot2::ggplot_build(p))
   expect_null(elisa_qc_incubation_scatter_(dplyr::filter(inc_means_(), incubation == "20min")))
 })
+
+test_that("OOR> samples count as near max (most saturated wells are not dropped)", {
+  m <- inc_means_()
+  m$value[m$incubation == "40min"] <- c(0.5, 2.0, NA, NA)
+  m$value[m$incubation == "20min"] <- c(1.0, 1.3, 1.6, 2.0)
+  oor <- tibble::tibble(mouse_ID = c("M3", "M4"), tissue = "serum",
+                        collected_at = as.Date(NA), analyte = "titer",
+                        incubation = "40min")
+  s <- elisa_qc_incubation_summary_(m, inc_controls_(), od_max = 3, oor_high = oor)
+  expect_equal(s$near_max, c(0, 0.5))
+  expect_equal(elisa_qc_incubation_suggest_(s)$suggested, "20min")
+  all_oor <- m; all_oor$value[all_oor$incubation == "40min"] <- NA
+  oor4 <- dplyr::mutate(oor[c(1, 1, 2, 2), ], mouse_ID = paste0("M", 1:4))
+  s <- elisa_qc_incubation_summary_(all_oor, inc_controls_(), oor_high = oor4)
+  expect_equal(s$near_max[2], 1)
+})
+
+test_that("elisa_qc_oor_high_ lists samples with any OOR> replicate", {
+  d <- tibble::tibble(mouse_ID = c("M1", "M1", "M2"), tissue = "serum",
+                      collected_at = as.Date(NA), analyte = "titer",
+                      incubation = "40min", replicate = c(1L, 2L, 1L),
+                      value = c(NA, 2.9, 1), result_status = c("OOR>", "ok", "ok"))
+  o <- elisa_qc_oor_high_(d)
+  expect_equal(o$mouse_ID, "M1")
+  expect_named(o, c("mouse_ID", "tissue", "collected_at", "analyte", "incubation"))
+})

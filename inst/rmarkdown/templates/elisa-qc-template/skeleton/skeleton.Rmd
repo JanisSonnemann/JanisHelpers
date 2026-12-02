@@ -118,12 +118,14 @@ knitr::kable(overview, caption = "Samples per tissue x timepoint")
 ```{r incubation-comparison, results = "asis"}
 if (compare) {
   cat("## Incubation comparison\n\n",
-      "Mouse values (replicate means) of every read. *near max* = share of values at or above ",
-      "85% of the limit (the analyte's ULOQ, else the reader maximum of ", od_max,
+      "Mouse values (replicate means) of every read. *near max* = share of samples at or above ",
+      "85% of the limit or reported OOR> (the analyte's ULOQ, else the reader maximum of ", od_max,
       "); *pos/neg*, *pos/blank* from the control wells; *median IQR* = median over ",
       "timepoints of the spread across mice; *group effect* = difference between group ",
       "medians relative to the pooled IQR (descriptive, needs a group column).\n\n", sep = "")
-  inc_sum <- JanisHelpers:::elisa_qc_incubation_summary_(means_all, controls, od_max, group_col)
+  inc_sum <- JanisHelpers:::elisa_qc_incubation_summary_(
+    means_all, controls, od_max, group_col,
+    oor_high = JanisHelpers:::elisa_qc_oor_high_(data))
   shown <- inc_sum
   shown$near_max <- ifelse(is.na(shown$near_max), NA, paste0(round(100 * shown$near_max), "%"))
   for (col in c("pos_neg", "pos_blank", "median_iqr", "group_effect")) {

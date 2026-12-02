@@ -226,11 +226,27 @@ elisa_qc_tp_group_effect_ <- function(d, group_col) {
   (max(med) - min(med)) / pooled
 }
 
-# One row per analyte x incubation: limit, near_max (share of mouse values
-# >= 0.85 x limit), pos_neg / pos_blank (control means), median_iqr, group_effect
-# (NA without group_col) and a note on missing / implausible controls.
+# Samples (mouse_ID, tissue, collected_at, analyte, incubation) with any
+# replicate reported OOR> -- above the reader range, stored as NA values.
+elisa_qc_oor_high_ <- function(data) {
+  data |>
+    dplyr::filter(result_status == "OOR>") |>
+    dplyr::distinct(mouse_ID, tissue, collected_at, analyte, incubation)
+}
+
+# Sample key for matching OOR> flags (NA date = "end").
+elisa_qc_sample_key_ <- function(x) {
+  paste(x$mouse_ID, x$tissue, qc_timepoint_(x$collected_at), x$analyte,
+        x$incubation, sep = "\r")
+}
+
+# One row per analyte x incubation: limit, near_max (share of samples with a
+# mean >= 0.85 x limit or any OOR> replicate, from elisa_qc_oor_high_()),
+# pos_neg / pos_blank (control means), median_iqr, group_effect (NA without
+# group_col) and a note on missing / implausible controls.
 elisa_qc_incubation_summary_ <- function(means, controls, od_max = 3,
-                                         group_col = NULL) {
+                                         group_col = NULL, oor_high = NULL) {
+  oor_keys <- if (is.null(oor_high)) character() else elisa_qc_sample_key_(oor_high)
   limits <- elisa_qc_limit_(means, od_max)
   ctrl <- if (is.null(controls) || nrow(controls) == 0L) {
     tibble::tibble(analyte = character(), incubation = character(),
@@ -253,7 +269,9 @@ elisa_qc_incubation_summary_ <- function(means, controls, od_max = 3,
   rows <- purrr::pmap(keys, function(analyte, incubation) {
     d <- means[means$analyte == analyte & means$incubation == incubation, , drop = FALSE]
     limit <- limits$limit[limits$analyte == analyte]
-    v <- d$value[!is.na(d$value)]
+    oor <- elisa_qc_sample_key_(d) %in% oor_keys
+    counted <- !is.na(d$value) | oor
+    near <- oor | (!is.na(d$value) & d$value >= 0.85 * limit)
     pos <- ctrl_value(analyte, incubation, "pos")
     neg <- ctrl_value(analyte, incubation, "neg")
     blank <- ctrl_value(analyte, incubation, "blank")
@@ -265,7 +283,7 @@ elisa_qc_incubation_summary_ <- function(means, controls, od_max = 3,
     )
     tibble::tibble(
       analyte = analyte, incubation = incubation, limit = limit,
-      near_max = if (length(v) == 0L) NA_real_ else mean(v >= 0.85 * limit),
+      near_max = if (!any(counted)) NA_real_ else sum(near) / sum(counted),
       pos_neg = pos / neg, pos_blank = pos / blank,
       median_iqr = elisa_qc_median_tp_(d, elisa_qc_tp_iqr_),
       group_effect = if (is.null(group_col)) NA_real_ else
