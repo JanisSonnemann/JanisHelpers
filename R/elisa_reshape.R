@@ -15,7 +15,10 @@
 #' text) are timepoints; columns named like \code{end_labels} (any case) are
 #' the end-point. Optional \code{analyte} / \code{tissue} columns (any case)
 #' give each row's analyte and tissue; the arguments of the same name fill a
-#' missing column or empty cells. All other columns are dropped (listed in a
+#' missing column or empty cells. An optional \code{incubation} column (any
+#' case; reads of the same plate at different incubation times, e.g.
+#' \code{20min} / \code{40min}) is written as column \code{incubation} after
+#' \code{date}; rows of different incubations are never replicates. All other columns are dropped (listed in a
 #' message). Date headers may be Excel dates (a time part is ignored),
 #' \code{YYYY-MM-DD} or \code{dd.mm.yyyy} text. Repeated mouse x tissue x
 #' analyte rows are replicates. Empty cells give no row (no sample is
@@ -157,8 +160,9 @@ elisa_reshape_wide_table_ <- function(raw, analyte = NULL, tissue = NULL,
   low <- tolower(stringr::str_trim(nms))
   analyte_col <- nms[low == "analyte" & nms != id_col][1]
   tissue_col <- nms[low == "tissue" & nms != id_col][1]
+  incubation_col <- nms[low == "incubation" & nms != id_col][1]
 
-  rest <- setdiff(nms, c(id_col, analyte_col, tissue_col))
+  rest <- setdiff(nms, c(id_col, analyte_col, tissue_col, incubation_col))
   dates <- parse_wide_date_header_(rest)
   is_end <- tolower(stringr::str_trim(rest)) %in% tolower(end_labels)
   tp_cols <- rest[!is.na(dates) | is_end]
@@ -209,22 +213,28 @@ elisa_reshape_wide_table_ <- function(raw, analyte = NULL, tissue = NULL,
   analytes <- unique(an)
   mice <- unique(mouse)
   tissues <- unique(ti)
-  base <- tibble::tibble(mouse_ID = mouse, tissue = ti, analyte = an,
+  inc <- if (is.na(incubation_col)) NA_character_ else stringr::str_trim(raw[[incubation_col]])
+  incubations <- unique(inc)
+  base <- tibble::tibble(mouse_ID = mouse, tissue = ti, incubation = inc,
+                         analyte = an,
                          dplyr::select(raw, dplyr::all_of(tp_cols))) |>
     dplyr::mutate(replicate = dplyr::row_number(),
-                  .by = c("mouse_ID", "tissue", "analyte"))
+                  .by = c("mouse_ID", "tissue", "incubation", "analyte"))
 
   values <- base |>
     tidyr::pivot_longer(dplyr::all_of(tp_cols), names_to = "tp", values_to = "value") |>
     dplyr::mutate(date = unname(tp_date[.data$tp])) |>
     dplyr::select(!"tp") |>
     tidyr::pivot_wider(names_from = "analyte", values_from = "value") |>
-    dplyr::arrange(match(.data$tissue, tissues), is.na(.data$date), .data$date,
-                   match(.data$mouse_ID, mice), .data$replicate) |>
-    dplyr::select("mouse_ID", "tissue", "date", dplyr::all_of(analytes))
+    dplyr::arrange(match(.data$tissue, tissues),
+                   match(.data$incubation, incubations), is.na(.data$date),
+                   .data$date, match(.data$mouse_ID, mice), .data$replicate) |>
+    dplyr::select("mouse_ID", "tissue", "date", "incubation",
+                  dplyr::all_of(analytes))
   empty <- rowSums(!is_empty_cell_(values[analytes])) == 0
   values <- values[!empty, , drop = FALSE]
   if (!has_tissue) values <- dplyr::select(values, !"tissue")
+  if (is.na(incubation_col)) values <- dplyr::select(values, !"incubation")
 
   for (a in analytes) {
     txt <- values[[a]]

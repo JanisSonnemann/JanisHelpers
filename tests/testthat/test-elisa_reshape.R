@@ -182,3 +182,30 @@ test_that("dropped columns are messaged", {
   f <- wide_file_()
   expect_message(elisa_reshape_wide(f, analyte = "a"), "ID, group")
 })
+
+test_that("incubation column (any case) is kept and separates replicates", {
+  raw <- tibble::tibble(`Lab ID` = c("M1", "M1", "M2", "M2"),
+                        Incubation = c("20min", "40min", "20min", "40min"),
+                        final = c("1", "2", "3", "4"))
+  r <- elisa_reshape_wide_table_(raw, analyte = "titer")
+  expect_named(r$values, c("mouse_ID", "date", "incubation", "titer"))
+  expect_equal(r$values$incubation, c("20min", "20min", "40min", "40min"))
+  expect_equal(r$values$mouse_ID, c("M1", "M2", "M1", "M2"))
+  expect_false("Incubation" %in% r$dropped)
+})
+
+test_that("round trip with incubation through elisa_read_curated", {
+  testthat::skip_if_not_installed("writexl")
+  f <- file.path(withr::local_tempdir(), "inc_wide.xlsx")
+  writexl::write_xlsx(list(Tabelle1 = tibble::tibble(
+    `Lab ID` = c("M1", "M1", "M2", "M2"),
+    incubation = c("20min", "40min", "20min", "40min"),
+    `2026-05-05` = c("1.1", "2.1", "1.2", "2.2"),
+    final = c("1.3", "2.3", "1.4", "2.4"))), f)
+  p <- suppressMessages(elisa_reshape_wide(f, analyte = "titer"))
+  d <- suppressMessages(elisa_read_curated(p, tissue = "serum"))
+  expect_equal(nrow(d), 8)
+  expect_true(all(d$replicate == 1L))
+  expect_setequal(d$incubation, c("20min", "40min"))
+  expect_equal(d$value[d$mouse_ID == "M2" & d$incubation == "40min" & is.na(d$collected_at)], 2.4)
+})
