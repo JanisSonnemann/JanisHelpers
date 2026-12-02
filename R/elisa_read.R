@@ -114,6 +114,11 @@ elisa_read_results <- function(path, cytokine = NULL) {
 #' analyte cells become \code{NA} with status \code{"ok"}; any other
 #' non-numeric text is an error.
 #'
+#' An optional column \code{incubation} marks reads of the same plate at
+#' different incubation times (e.g. \code{20min}, \code{40min}). It is kept
+#' as its own column, replicates are numbered within each incubation, and an
+#' empty cell is an error.
+#'
 #' A blank template with a README sheet ships with the package:
 #' \code{system.file("templates", "elisa_curated_template.xlsx",
 #' package = "JanisHelpers")}.
@@ -125,7 +130,7 @@ elisa_read_results <- function(path, cytokine = NULL) {
 #'
 #' @returns tibble, one row per sample x analyte x replicate, with columns
 #'   \code{mouse_ID}, \code{tissue}, \code{collected_at} (Date, \code{NA} =
-#'   end-point), \code{analyte}, \code{replicate}, \code{value} (\code{NA} for
+#'   end-point), \code{incubation} (only when the sheet has it), \code{analyte}, \code{replicate}, \code{value} (\code{NA} for
 #'   out-of-range), \code{result_status} (\code{"ok"}, \code{"OOR<"},
 #'   \code{"OOR>"}), \code{unit}, \code{lloq}, \code{uloq}; returned
 #'   invisibly -- assign the result explicitly
@@ -144,7 +149,7 @@ elisa_read_curated <- function(path, tissue = NA_character_) {
   tissue_chr <- cv$tissue
   collected_at <- cv$collected_at
 
-  analytes <- names(raw)[!names(raw) %in% c("mouse_ID", "tissue", "date")]
+  analytes <- names(raw)[!names(raw) %in% c("mouse_ID", "tissue", "date", "incubation")]
   check_curated_headers_(analytes, path, "analyte")
   if (length(analytes) == 0L) {
     stop(glue::glue("Sheet 'values' of '{path}' has no analyte columns."))
@@ -169,10 +174,21 @@ elisa_read_curated <- function(path, tissue = NA_character_) {
 
   base <- tibble::tibble(mouse_ID = mouse, tissue = tissue_chr,
                          collected_at = collected_at)
+  has_incubation <- "incubation" %in% names(raw)
+  if (has_incubation) {
+    inc <- stringr::str_trim(cell(raw$incubation))
+    empty <- is.na(inc) | !nzchar(inc)
+    if (any(empty)) {
+      stop(glue::glue(
+        "Empty 'incubation' cell for mouse(s) {paste(unique(mouse[empty]), collapse = ', ')} ",
+        "in '{path}': give every row its incubation (e.g. 20min)."
+      ), call. = FALSE)
+    }
+    base$incubation <- inc
+  }
   base <- base |>
-    dplyr::group_by(.data$mouse_ID, .data$tissue, .data$collected_at) |>
-    dplyr::mutate(replicate = dplyr::row_number()) |>
-    dplyr::ungroup()
+    dplyr::mutate(replicate = dplyr::row_number(),
+                  .by = dplyr::any_of(c("mouse_ID", "tissue", "collected_at", "incubation")))
 
   long <- purrr::map(analytes, function(a) {
     txt <- stringr::str_trim(cell(raw[[a]]))
@@ -192,8 +208,8 @@ elisa_read_curated <- function(path, tissue = NA_character_) {
     purrr::list_rbind() |>
     dplyr::left_join(rng, by = "analyte") |>
     dplyr::select(
-      "mouse_ID", "tissue", "collected_at", "analyte", "replicate", "value",
-      "result_status", "unit", "lloq", "uloq"
+      "mouse_ID", "tissue", "collected_at", dplyr::any_of("incubation"),
+      "analyte", "replicate", "value", "result_status", "unit", "lloq", "uloq"
     )
 
   message(glue::glue(

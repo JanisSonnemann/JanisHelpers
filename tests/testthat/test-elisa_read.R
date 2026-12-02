@@ -185,3 +185,27 @@ test_that("the shipped ELISA template reads once filled in", {
   expect_equal(unique(d$lloq[d$analyte == "IL-2"]), 15.6)
   expect_equal(unique(d$unit), "pg/ml")
 })
+
+test_that("elisa_read_curated keeps incubation and numbers replicates within it", {
+  f <- write_curated_(data.frame(
+    mouse_ID = c("M1", "M1", "M1"), incubation = c("20min", "40min", " 40min "),
+    A = c(1, 2, 3)))
+  d <- suppressMessages(elisa_read_curated(f, tissue = "serum"))
+  expect_equal(names(d)[1:5], c("mouse_ID", "tissue", "collected_at", "incubation", "analyte"))
+  expect_equal(d$incubation, c("20min", "40min", "40min"))
+  expect_equal(d$replicate, c(1L, 1L, 2L))
+  expect_false("incubation" %in% d$analyte)
+})
+
+test_that("elisa_read_curated errors on an empty incubation cell", {
+  f <- write_curated_(data.frame(mouse_ID = c("M1", "M2"),
+                                 incubation = c("20min", NA), A = c(1, 2)))
+  expect_error(suppressMessages(elisa_read_curated(f, tissue = "serum")),
+               "incubation.*M2")
+})
+
+test_that("elisa_read_curated without incubation column has no incubation column", {
+  f <- write_curated_(data.frame(mouse_ID = "M1", A = 1))
+  d <- suppressMessages(elisa_read_curated(f, tissue = "serum"))
+  expect_false("incubation" %in% names(d))
+})
