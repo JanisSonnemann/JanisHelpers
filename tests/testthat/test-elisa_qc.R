@@ -330,3 +330,79 @@ test_that("elisa_qc_cv_plot_ draws excluded samples as crosses", {
   expect_true(all(p$data$.label[hit] == ""))
   expect_true(all(p$data$.label_excl[hit] == "M1"))
 })
+
+# ---- incubation comparison ------------------------------------------------------
+
+inc_means_ <- function() {
+  tibble::tibble(
+    mouse_ID = rep(paste0("M", 1:4), 2), tissue = "serum",
+    collected_at = as.Date(NA), analyte = "titer",
+    incubation = rep(c("20min", "40min"), each = 4),
+    value = c(1.0, 1.5, 2.0, 2.4, 2.6, 2.7, 2.75, 2.8),
+    unit = NA_character_, lloq = NA_real_, uloq = NA_real_,
+    group = rep(c("a", "a", "b", "b"), 2))
+}
+inc_controls_ <- function() {
+  tibble::tibble(mouse_ID = rep(c("pos", "neg", "Blank"), 2), tissue = "serum",
+                 collected_at = as.Date(NA), analyte = "titer",
+                 incubation = rep(c("20min", "40min"), each = 3),
+                 replicate = 1L, value = c(2.3, 0.13, 0.1, 2.7, 0.15, 0.96),
+                 result_status = "ok")
+}
+
+test_that("incubation summary computes near max, ratios, spread", {
+  s <- elisa_qc_incubation_summary_(inc_means_(), inc_controls_(), od_max = 3)
+  expect_equal(s$incubation, c("20min", "40min"))
+  expect_equal(s$near_max, c(0, 1))          # 0.85 * 3 = 2.55
+  expect_equal(s$pos_neg, c(2.3 / 0.13, 2.7 / 0.15))
+  expect_equal(s$pos_blank, c(2.3 / 0.1, 2.7 / 0.96))
+  expect_true(all(is.na(s$group_effect)))
+  expect_match(s$note[2], "blank > neg")
+  expect_equal(s$note[1], "")
+  expect_gt(s$median_iqr[1], s$median_iqr[2])
+})
+
+test_that("summary uses uloq as limit; missing controls give NA with a note", {
+  m <- inc_means_(); m$uloq <- 2.0
+  s <- elisa_qc_incubation_summary_(m, inc_controls_()[0, ], od_max = 3)
+  expect_equal(s$limit, c(2, 2))
+  expect_true(all(is.na(s$pos_neg)))
+  expect_match(s$note[1], "no pos well")
+  s2 <- elisa_qc_incubation_summary_(inc_means_(), NULL)
+  expect_true(all(is.na(s2$pos_blank)))
+})
+
+test_that("all-NA read gives NA metrics, no error", {
+  m <- inc_means_(); m$value[m$incubation == "40min"] <- NA
+  s <- elisa_qc_incubation_summary_(m, inc_controls_())
+  expect_true(is.na(s$near_max[2]))
+  expect_true(is.na(s$median_iqr[2]))
+  expect_equal(elisa_qc_incubation_suggest_(s)$suggested, "20min")
+})
+
+test_that("suggestion: lowest near max, spread breaks ties within 5 points", {
+  s <- tibble::tibble(analyte = "t", incubation = c("20min", "40min"),
+                      near_max = c(0.10, 0.13), median_iqr = c(0.2, 0.5))
+  g <- elisa_qc_incubation_suggest_(s, exported = "20min")
+  expect_equal(g$suggested, "40min")
+  expect_equal(g$reason, "spread")
+  expect_true(g$differs)
+  s$near_max <- c(0.10, 0.30)
+  g <- elisa_qc_incubation_suggest_(s, exported = "20min")
+  expect_equal(g$suggested, "20min")
+  expect_equal(g$reason, "near max")
+  expect_false(g$differs)
+})
+
+test_that("group effect with group_col; plots build; scatter NULL with one read", {
+  s <- elisa_qc_incubation_summary_(inc_means_(), inc_controls_(), group_col = "group")
+  expect_false(anyNA(s$group_effect))
+  expect_gt(s$group_effect[1], s$group_effect[2])
+  p <- elisa_qc_incubation_scatter_(inc_means_())
+  expect_s3_class(p, "ggplot")
+  expect_no_error(ggplot2::ggplot_build(p))
+  p <- elisa_qc_incubation_dist_(inc_means_(), inc_controls_())
+  expect_s3_class(p, "ggplot")
+  expect_no_error(ggplot2::ggplot_build(p))
+  expect_null(elisa_qc_incubation_scatter_(dplyr::filter(inc_means_(), incubation == "20min")))
+})
