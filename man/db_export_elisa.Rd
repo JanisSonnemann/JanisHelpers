@@ -53,6 +53,10 @@ If the import unit is already in the database, asks before overwriting
 the new ones and writes an \code{import_log} row (linked to the previous export
 via \code{supersedes_import_id}). Exclusion rows matching no sample only give a
 message.
+
+If the data has an \code{incubation} column (several reads of one plate), only
+the rows of \code{info$incubation_exported} are exported, without the column;
+the other reads are not stored.
 }
 \examples{
 \dontrun{

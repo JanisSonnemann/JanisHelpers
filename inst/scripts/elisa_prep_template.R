@@ -49,6 +49,12 @@ tissue       <- "spleen"                        # tissue of every sample in the 
 wide         <- FALSE
 wide_analyte <- NULL                            # analyte name if the sheet has no `analyte` column
 
+# Several incubation reads in the file (column `incubation`, e.g. 20min / 40min)?
+incubation_exported <- NULL      # the read exported to the DB, e.g. "20min"; NULL = file has one read
+compare_incubations <- TRUE      # QC report: section comparing all reads
+controls            <- c("pos", "neg", "Blank")  # control-well IDs, set aside before QC / export
+od_max              <- 3.0       # plate reader's upper OD limit (saturation check)
+
 # Optional changes to the long table before saving (e.g. drop an analyte).
 prepare <- function(data) {
   data
@@ -97,6 +103,10 @@ elisa_prep_run(
   expected_mice = expected_mice,
   max_cv        = max_cv,
   log_scale     = log_scale,
+  od_max        = od_max,
+  incubation_exported = incubation_exported,
+  compare_incubations = compare_incubations,
+  controls      = controls,
   snapshot_root = snapshot_root
 )
 if (!is.null(con)) DBI::dbDisconnect(con, shutdown = TRUE)

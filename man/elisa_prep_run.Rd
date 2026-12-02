@@ -16,6 +16,9 @@ elisa_prep_run(
   group_col = NULL,
   batch_col = NULL,
   ...,
+  incubation_exported = NULL,
+  compare_incubations = TRUE,
+  controls = c("pos", "neg", "Blank"),
   meta_path = NULL,
   data_dir = "data",
   snapshot_root = NULL,
@@ -50,8 +53,18 @@ unchanged (with a message), a zero-row sheet clears it.}
 \code{\link[=elisa_prep_save]{elisa_prep_save()}}.}
 
 \item{...}{Further QC settings passed to \code{\link[=elisa_prep_save]{elisa_prep_save()}}
-(\code{expected_mice}, \code{max_cv}, \code{log_scale}, \code{end_dates}). Used only when
+(\code{expected_mice}, \code{max_cv}, \code{log_scale}, \code{end_dates}, \code{od_max}). Used only when
 \code{final = FALSE}.}
+
+\item{incubation_exported}{The incubation read exported to the database
+(see \code{\link[=elisa_prep_save]{elisa_prep_save()}}). With \code{final = TRUE} it must match the value
+the QC report was rendered for.}
+
+\item{compare_incubations}{Logical, see \code{\link[=elisa_prep_save]{elisa_prep_save()}}.}
+
+\item{controls}{Character; IDs of control wells in the \code{mouse_ID} column
+(exact match). Their rows are set aside before QC and export and stored
+as \code{info$controls}. Default \code{c("pos", "neg", "Blank")}.}
 
 \item{meta_path}{Path of the meta workbook, or \code{NULL}. With \code{final = TRUE}
 the \code{exclusions} sheet is also written to the database as the

@@ -54,7 +54,10 @@ Columns whose header is a date (a real Excel date or \code{YYYY-MM-DD}
 text) are timepoints; columns named like \code{end_labels} (any case) are
 the end-point. Optional \code{analyte} / \code{tissue} columns (any case)
 give each row's analyte and tissue; the arguments of the same name fill a
-missing column or empty cells. All other columns are dropped (listed in a
+missing column or empty cells. An optional \code{incubation} column (any
+case; reads of the same plate at different incubation times, e.g.
+\code{20min} / \code{40min}) is written as column \code{incubation} after
+\code{date}; rows of different incubations are never replicates. All other columns are dropped (listed in a
 message). Date headers may be Excel dates (a time part is ignored),
 \code{YYYY-MM-DD} or \code{dd.mm.yyyy} text. Repeated mouse x tissue x
 analyte rows are replicates. Empty cells give no row (no sample is

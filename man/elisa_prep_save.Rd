@@ -13,7 +13,11 @@ elisa_prep_save(
   expected_mice = NULL,
   max_cv = 20,
   log_scale = FALSE,
-  end_dates = NULL
+  end_dates = NULL,
+  od_max = 3,
+  incubation_exported = NULL,
+  compare_incubations = TRUE,
+  controls_data = NULL
 )
 }
 \arguments{
@@ -41,11 +45,28 @@ end-point samples (empty \code{collected_at}) on the time axis: a Date vector
 named by \code{mouse_ID}, or a data frame with \code{mouse_ID} and one date column.
 Default \code{NULL} (end-point samples are shown as "end"). Stored as
 \code{info$end_dates}; the export resolves dates from the database instead.}
+
+\item{od_max}{Plate reader's upper OD limit, used by the QC report's
+incubation comparison (values >= 0.85 x \code{od_max}, or x the analyte's
+ULOQ when given, count as near saturation). Default 3.0.}
+
+\item{incubation_exported}{The incubation read exported to the database
+when \code{data} has an \code{incubation} column (e.g. \code{"20min"}). \code{NULL} is only
+allowed when there is no such column or it holds a single value.}
+
+\item{compare_incubations}{Logical; add the "Incubation comparison"
+section to the QC report when the file has several reads. Default
+\code{TRUE}.}
+
+\item{controls_data}{Optional tibble of control-well rows (set aside by
+\code{\link[=elisa_prep_run]{elisa_prep_run()}}); stored as \code{info$controls} for the comparison,
+never exported.}
 }
 \value{
 Invisibly, the path of the written \code{.rds} (which holds a list with
 \code{data} and \code{info}: \code{source_path}, \code{root}, \code{assay}, \code{created_at},
-\code{package_version}, \code{end_dates}, \code{qc}).
+\code{package_version}, \code{end_dates}, \code{incubation_exported}, \code{controls},
+\code{qc}).
 }
 \description{
 First step of the ELISA prep / QC loop. Stores the curated data (all

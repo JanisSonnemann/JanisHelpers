@@ -154,6 +154,11 @@ for (r in reads) {
   if (!is.na(r)) {
     cat("\n\n## ", r, if (r %in% exported) " (exported)", "\n\n", sep = "")
   }
-  cat(knitr::knit_child(text = child_text, envir = read_env(r), quiet = TRUE), sep = "\n")
+  # A nested knit_child() leaves the working directory at the template's
+  # folder; restore it so knitr does not warn.
+  wd <- getwd()
+  out <- knitr::knit_child(text = child_text, envir = read_env(r), quiet = TRUE)
+  setwd(wd)
+  cat(out, sep = "\n")
 }
 ```

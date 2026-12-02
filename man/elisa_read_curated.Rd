@@ -16,7 +16,7 @@ sheet gives no tissue either).}
 \value{
 tibble, one row per sample x analyte x replicate, with columns
 \code{mouse_ID}, \code{tissue}, \code{collected_at} (Date, \code{NA} =
-end-point), \code{analyte}, \code{replicate}, \code{value} (\code{NA} for
+end-point), \code{incubation} (only when the sheet has it), \code{analyte}, \code{replicate}, \code{value} (\code{NA} for
 out-of-range), \code{result_status} (\code{"ok"}, \code{"OOR<"},
 \code{"OOR>"}), \code{unit}, \code{lloq}, \code{uloq}; returned
 invisibly -- assign the result explicitly
@@ -31,6 +31,11 @@ row order. The optional sheet \code{range} holds the row labels
 one column per analyte. Rows without \code{mouse_ID} are dropped. Empty
 analyte cells become \code{NA} with status \code{"ok"}; any other
 non-numeric text is an error.
+
+An optional column \code{incubation} marks reads of the same plate at
+different incubation times (e.g. \code{20min}, \code{40min}). It is kept
+as its own column, replicates are numbered within each incubation, and an
+empty cell is an error.
 
 A blank template with a README sheet ships with the package:
 \code{system.file("templates", "elisa_curated_template.xlsx",
