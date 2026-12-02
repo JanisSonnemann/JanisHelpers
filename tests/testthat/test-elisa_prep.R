@@ -166,3 +166,65 @@ test_that("elisa_prep_run meta_path fills source_file", {
     DBI::dbGetQuery(s$con, "SELECT source_file FROM exclusion_sets")$source_file,
     "meta.xlsx")
 })
+
+# ---- incubation reads and control wells ---------------------------------------
+
+two_read_file_ <- function(env = parent.frame()) {
+  testthat::skip_if_not_installed("writexl")
+  path <- file.path(withr::local_tempdir(.local_envir = env), "titer_26-1.xlsx")
+  writexl::write_xlsx(list(values = data.frame(
+    mouse_ID = rep(c("M1", "M2", "pos", "neg", "Blank"), 2),
+    incubation = rep(c("20min", "40min"), each = 5),
+    titer = c(1.1, 1.2, 2.3, 0.13, 0.1, 2.1, 2.2, 2.7, 0.15, 0.096)
+  )), path)
+  path
+}
+
+test_that("elisa_check_incubation_ resolves or errors", {
+  d2 <- tibble::tibble(incubation = c("20min", "40min"))
+  expect_equal(elisa_check_incubation_(d2, "20min"), "20min")
+  expect_error(elisa_check_incubation_(d2, NULL), "20min, 40min")
+  expect_error(elisa_check_incubation_(d2, "20 min"), "20min, 40min")
+  expect_equal(elisa_check_incubation_(tibble::tibble(incubation = "20min"), NULL), "20min")
+  expect_null(elisa_check_incubation_(tibble::tibble(x = 1), NULL))
+  expect_error(elisa_check_incubation_(tibble::tibble(x = 1), "20min"),
+               "no 'incubation' column")
+})
+
+test_that("elisa_prep_run sets control wells aside and stores the incubation settings", {
+  path <- two_read_file_()
+  testthat::local_mocked_bindings(report_knit_elisa_qc = function(...) "report.html")
+  suppressMessages(elisa_prep_run(FALSE, path, "titer", tissue = "serum",
+                                  incubation_exported = "20min"))
+  prep <- readRDS(elisa_prep_paths_(path)$prep)
+  expect_false(any(prep$data$mouse_ID %in% c("pos", "neg", "Blank")))
+  expect_setequal(unique(prep$info$controls$mouse_ID), c("pos", "neg", "Blank"))
+  expect_equal(prep$info$incubation_exported, "20min")
+  expect_setequal(unique(prep$data$incubation), c("20min", "40min"))
+  expect_equal(prep$info$qc$od_max, 3)
+  expect_true(prep$info$qc$compare_incubations)
+  expect_setequal(prep$info$qc$expected_mice, c("M1", "M2"))
+})
+
+test_that("elisa_prep_run errors when several reads and no incubation_exported", {
+  path <- two_read_file_()
+  testthat::local_mocked_bindings(report_knit_elisa_qc = function(...) "report.html")
+  expect_error(suppressMessages(elisa_prep_run(FALSE, path, "titer", tissue = "serum")),
+               "20min, 40min")
+})
+
+test_that("elisa_prep_run(final = TRUE) refuses a changed incubation_exported", {
+  con <- local_test_db()
+  path <- two_read_file_()
+  Sys.setFileTime(path, Sys.time() - 3600)
+  data <- suppressMessages(elisa_read_curated(path, tissue = "serum"))
+  data <- dplyr::filter(data, mouse_ID %in% c("M1", "M2"))
+  suppressMessages(elisa_prep_save(data, path, "titer", incubation_exported = "20min"))
+  paths <- elisa_prep_paths_(path)
+  dir.create(dirname(paths$qc))
+  writeLines("<html></html>", paths$qc)
+  Sys.setFileTime(paths$qc, Sys.time() + 10)
+  expect_error(
+    elisa_prep_run(TRUE, path, "titer", con = con, incubation_exported = "40min"),
+    "rendered for '20min'.*final <- FALSE")
+})

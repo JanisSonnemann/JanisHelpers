@@ -35,9 +35,22 @@ elisa_prep_paths_ <- function(path) {
 #'   named by `mouse_ID`, or a data frame with `mouse_ID` and one date column.
 #'   Default `NULL` (end-point samples are shown as "end"). Stored as
 #'   `info$end_dates`; the export resolves dates from the database instead.
+#' @param od_max Plate reader's upper OD limit, used by the QC report's
+#'   incubation comparison (values >= 0.85 x `od_max`, or x the analyte's
+#'   ULOQ when given, count as near saturation). Default 3.0.
+#' @param incubation_exported The incubation read exported to the database
+#'   when `data` has an `incubation` column (e.g. `"20min"`). `NULL` is only
+#'   allowed when there is no such column or it holds a single value.
+#' @param compare_incubations Logical; add the "Incubation comparison"
+#'   section to the QC report when the file has several reads. Default
+#'   `TRUE`.
+#' @param controls_data Optional tibble of control-well rows (set aside by
+#'   [elisa_prep_run()]); stored as `info$controls` for the comparison,
+#'   never exported.
 #' @returns Invisibly, the path of the written `.rds` (which holds a list with
 #'   `data` and `info`: `source_path`, `root`, `assay`, `created_at`,
-#'   `package_version`, `end_dates`, `qc`).
+#'   `package_version`, `end_dates`, `incubation_exported`, `controls`,
+#'   `qc`).
 #' @examples
 #' \dontrun{
 #' elisa_read_curated("data/26-1_exp/raw/ELISA/spleen_26-1.xlsx", "spleen") |>
@@ -47,7 +60,10 @@ elisa_prep_paths_ <- function(path) {
 elisa_prep_save <- function(data, path, assay, group_col = NULL,
                             batch_col = NULL, expected_mice = NULL,
                             max_cv = 20, log_scale = FALSE,
-                            end_dates = NULL) {
+                            end_dates = NULL, od_max = 3.0,
+                            incubation_exported = NULL,
+                            compare_incubations = TRUE,
+                            controls_data = NULL) {
   missing_cols <- setdiff(.elisa_prep_cols, names(data))
   if (length(missing_cols) > 0) {
     stop("`data` is missing column(s): ", paste(missing_cols, collapse = ", "),
@@ -63,6 +79,11 @@ elisa_prep_save <- function(data, path, assay, group_col = NULL,
   if (!is.numeric(max_cv) || length(max_cv) != 1 || is.na(max_cv) || max_cv < 0) {
     stop("`max_cv` must be a single non-negative number.", call. = FALSE)
   }
+  if (!is.numeric(od_max) || length(od_max) != 1 || is.na(od_max) || od_max <= 0) {
+    stop("`od_max` must be a single positive number.", call. = FALSE)
+  }
+  incubation_exported <- elisa_check_incubation_(data, incubation_exported)
+  if (is.null(controls_data)) controls_data <- data[0, , drop = FALSE]
   end_dates <- qc_end_dates_(end_dates)
   paths <- elisa_prep_paths_(path)
   prep <- list(
@@ -74,6 +95,8 @@ elisa_prep_save <- function(data, path, assay, group_col = NULL,
       created_at = Sys.time(),
       package_version = as.character(utils::packageVersion("JanisHelpers")),
       end_dates = end_dates,
+      incubation_exported = incubation_exported,
+      controls = controls_data,
       qc = list(
         group_col = group_col,
         batch_col = batch_col,
@@ -83,7 +106,9 @@ elisa_prep_save <- function(data, path, assay, group_col = NULL,
           as.character(expected_mice)
         },
         max_cv = max_cv,
-        log_scale = isTRUE(log_scale)
+        log_scale = isTRUE(log_scale),
+        od_max = od_max,
+        compare_incubations = isTRUE(compare_incubations)
       )
     )
   )
@@ -161,8 +186,15 @@ elisa_prep_load <- function(path) {
 #' @param group_col,batch_col Character scalars or `NULL`, see
 #'   [elisa_prep_save()].
 #' @param ... Further QC settings passed to [elisa_prep_save()]
-#'   (`expected_mice`, `max_cv`, `log_scale`, `end_dates`). Used only when
+#'   (`expected_mice`, `max_cv`, `log_scale`, `end_dates`, `od_max`). Used only when
 #'   `final = FALSE`.
+#' @param incubation_exported The incubation read exported to the database
+#'   (see [elisa_prep_save()]). With `final = TRUE` it must match the value
+#'   the QC report was rendered for.
+#' @param compare_incubations Logical, see [elisa_prep_save()].
+#' @param controls Character; IDs of control wells in the `mouse_ID` column
+#'   (exact match). Their rows are set aside before QC and export and stored
+#'   as `info$controls`. Default `c("pos", "neg", "Blank")`.
 #' @param meta_path Path of the meta workbook, or `NULL`. With `final = TRUE`
 #'   the `exclusions` sheet is also written to the database as the
 #'   experiment's rule set ([db_write_exclusions()]), with this path
@@ -185,7 +217,10 @@ elisa_prep_load <- function(path) {
 elisa_prep_run <- function(final, path, assay, tissue = NA_character_,
                            prepare = identity, mice = NULL, exclusions = NULL,
                            con = NULL, group_col = NULL, batch_col = NULL,
-                           ..., meta_path = NULL, data_dir = "data", snapshot_root = NULL,
+                           ..., incubation_exported = NULL,
+                           compare_incubations = TRUE,
+                           controls = c("pos", "neg", "Blank"),
+                           meta_path = NULL, data_dir = "data", snapshot_root = NULL,
                            overwrite = NULL) {
   if (!is.logical(final) || length(final) != 1L || is.na(final)) {
     stop("`final` must be TRUE or FALSE.", call. = FALSE)
@@ -196,6 +231,13 @@ elisa_prep_run <- function(final, path, assay, tissue = NA_character_,
            call. = FALSE)
     }
     prep <- elisa_prep_load(path)
+    chosen <- elisa_check_incubation_(prep$data, incubation_exported)
+    if (!identical(chosen, prep$info$incubation_exported)) {
+      stop("The QC report was rendered for '",
+           if (is.null(prep$info$incubation_exported)) "no incubation" else prep$info$incubation_exported,
+           "', not '", chosen, "' -- rerun the prep script with final <- FALSE ",
+           "and check the QC report.", call. = FALSE)
+    }
     write_prep_exclusions_(con, prep, exclusions, meta_path, data_dir)
     id <- db_export_elisa(con, prep, exclusions, data_dir = data_dir,
                           overwrite = overwrite)
@@ -208,6 +250,10 @@ elisa_prep_run <- function(final, path, assay, tissue = NA_character_,
   }
   data <- elisa_read_curated(path, tissue) |>
     prepare()
+  is_control <- stringr::str_trim(data$mouse_ID) %in% controls
+  controls_data <- data[is_control, , drop = FALSE]
+  data <- data[!is_control, , drop = FALSE]
+  incubation_exported <- elisa_check_incubation_(data, incubation_exported)
   cols <- c(group_col, batch_col)
   if (!is.null(mice) && length(cols) > 0L) {
     data <- meta_annotate(
@@ -219,7 +265,10 @@ elisa_prep_run <- function(final, path, assay, tissue = NA_character_,
     )
   }
   args <- list(data, path, assay, group_col = group_col,
-               batch_col = batch_col, ...)
+               batch_col = batch_col, ...,
+               incubation_exported = incubation_exported,
+               compare_incubations = compare_incubations,
+               controls_data = controls_data)
   if (is.null(args$end_dates) && !is.null(mice) && "death_date" %in% names(mice)) {
     args$end_dates <- mice |>
       dplyr::filter(!is.na(mouse_ID)) |>
@@ -229,4 +278,29 @@ elisa_prep_run <- function(final, path, assay, tissue = NA_character_,
   report <- report_knit_elisa_qc(prep_path, exclusions)
   message("QC report: ", report)
   invisible(report)
+}
+
+# Internal: resolve the exported incubation read against `data`. Returns the
+# read (character) or NULL when `data` has no `incubation` column; errors on a
+# value not in the data, or on NULL with several reads.
+elisa_check_incubation_ <- function(data, incubation_exported) {
+  if (!"incubation" %in% names(data)) {
+    if (!is.null(incubation_exported)) {
+      stop("`incubation_exported` is '", incubation_exported, "' but the data ",
+           "has no 'incubation' column -- set it to NULL.", call. = FALSE)
+    }
+    return(NULL)
+  }
+  reads <- unique(stats::na.omit(as.character(data$incubation)))
+  if (is.null(incubation_exported)) {
+    if (length(reads) == 1L) return(reads)
+    stop("The file holds several incubation reads (", paste(reads, collapse = ", "),
+         ") -- set `incubation_exported` to the one exported.", call. = FALSE)
+  }
+  if (length(incubation_exported) != 1L || !incubation_exported %in% reads) {
+    stop("`incubation_exported` '", paste(incubation_exported, collapse = ", "),
+         "' is not an incubation in the file; found: ",
+         paste(reads, collapse = ", "), ".", call. = FALSE)
+  }
+  incubation_exported
 }
