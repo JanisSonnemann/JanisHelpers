@@ -1,0 +1,143 @@
+<!-- Child of skeleton.Rmd: the per-read QC sections, knit once per
+incubation read (or once for files without one). Uses h (heading
+prefix), prep_data, data, matched, excluded_keys, means, scored. -->
+
+`r h` Completeness
+
+End-point samples count only at the mouse's end date: a date with end-point
+samples only expects the mice ending that day; a sampled (serial) date expects
+every mouse still alive then.
+
+```{r, results = "asis"}
+comp <- JanisHelpers:::qc_table_completeness_(prep_data, qc$expected_mice, end_dates)
+unknown <- attr(comp, "unknown")
+missing <- comp[comp$missing != "", ]
+if (nrow(missing) == 0) {
+  cat("None missing (", length(qc$expected_mice), " expected mice).\n", sep = "")
+} else {
+  cat("**Warning: expected mice missing.**\n\n")
+  print(knitr::kable(missing))
+}
+if (length(unknown) > 0) {
+  cat("\n\n**Warning: mice in the data that are not expected:** ",
+      paste(unknown, collapse = ", "), ".\n\n", sep = "")
+}
+```
+
+`r h` Duplicate samples
+
+```{r, results = "asis"}
+dups <- JanisHelpers:::qc_duplicate_keys_(data, c("mouse_ID", "tissue", "collected_at", "analyte", "replicate"))
+if (nrow(dups) == 0) {
+  cat("No mouse_ID x tissue x date x analyte x replicate occurs twice.\n")
+} else {
+  cat("**Warning: these mouse_ID x tissue x date x analyte x replicate occur twice** (empty dates count as the ",
+      "mouse's end date) -- the final export refuses them. Fix the curated ",
+      "file (an end-point sample needs an empty date, not the end date).\n\n",
+      sep = "")
+  dups$collected_at <- JanisHelpers:::qc_timepoint_(dups$collected_at)
+  print(knitr::kable(dups))
+}
+```
+
+`r h` Exclusions
+
+```{r, results = "asis"}
+if (nrow(matched$applicable) == 0) {
+  cat("No exclusions apply to this assay.\n")
+} else {
+  cat("Flagged samples (dropped at the final export):\n\n")
+  if (nrow(matched$excluded_samples) > 0) {
+    print(knitr::kable(matched$excluded_samples))
+  }
+}
+if (nrow(matched$unmatched) > 0) {
+  cat("\n\n### Warning: these rows match no sample\n\n",
+      "Check for typos -- the final export stops on them.",
+      if (any(!is.na(matched$unmatched$collected_at))) {
+        paste(" End-point samples have an empty date in the sheet --",
+              "leave collected_at empty to target them.")
+      },
+      "\n\n")
+  print(knitr::kable(matched$unmatched))
+}
+```
+
+`r h` Empty values
+
+Empty (`NA`) values are out-of-range readings or missing measurements.
+Bars count replicate values per analyte.
+
+```{r, results = "asis"}
+empty <- JanisHelpers:::qc_table_empty_(data, "analyte")
+cat(sum(empty$n_empty), " of ", nrow(data), " values empty.\n\n", sep = "")
+emit_plot(JanisHelpers:::elisa_qc_empty_plot_(data), bar_h)
+print(knitr::kable(empty))
+```
+
+`r h` Range
+
+OOR = reported out of range by the instrument software; LLOQ / ULOQ = numeric
+values below / above the quantification limits. Bars count replicate values
+per analyte.
+
+```{r, results = "asis"}
+emit_plot(JanisHelpers:::elisa_qc_range_plot_(data), bar_h)
+print(knitr::kable(JanisHelpers:::elisa_qc_range_(data)))
+```
+
+`r h` Replicate agreement
+
+CV = sd / mean x 100 of the numeric replicates of each sample x analyte;
+labelled points lie above the `r qc$max_cv`% limit (dashed line).
+
+```{r, results = "asis"}
+cv <- JanisHelpers:::elisa_qc_cv_(data)
+p <- JanisHelpers:::elisa_qc_cv_plot_(cv, qc$max_cv, excluded_keys)
+reps <- JanisHelpers:::elisa_qc_replicates_(data, qc$max_cv)
+if (is.null(p)) {
+  note("No sample has two or more numeric replicates.")
+} else if (nrow(reps) == 0) {
+  emit_plot(p, 4)
+  cat("All replicate CVs are within ", qc$max_cv, "%.\n", sep = "")
+} else {
+  emit_plot(p, 4)
+  cat("**Warning: replicate CV above ", qc$max_cv, "%.**\n\n", sep = "")
+  reps$cv <- round(reps$cv, 1)
+  print(knitr::kable(reps))
+}
+```
+
+`r h` Outliers
+
+Replicate means; labelled points lie outside their boxplot's whiskers (more
+than 1.5 x IQR beyond the quartiles) within group x tissue x timepoint x
+analyte. The dashed line marks the LLOQ.
+
+```{r, results = "asis"}
+if (is.null(group_col)) {
+  note("Group column not set -- rerun the prep script with `group_col` to score outliers.")
+}
+```
+
+```{r, results = "asis"}
+p <- JanisHelpers:::qc_table_plot_(scored, "analyte", group_col, log_scale,
+                                   excluded_keys = excluded_keys)
+emit_plot(JanisHelpers:::elisa_qc_add_lloq_(p, scored, log_scale))
+```
+
+`r h` Flagged samples
+
+```{r, results = "asis"}
+if (is.null(group_col)) {
+  note("Not scored -- group column not set.")
+} else {
+  flags <- JanisHelpers:::qc_table_flag_table_(scored, "analyte", excluded_keys)
+  if (nrow(flags) == 0) {
+    cat("No samples flagged.\n")
+  } else {
+    cat("Ranked by the number of analytes flagged.\n\n")
+    print(knitr::kable(flags))
+  }
+}
+```

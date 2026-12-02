@@ -228,3 +228,42 @@ test_that("elisa_prep_run(final = TRUE) refuses a changed incubation_exported", 
     elisa_prep_run(TRUE, path, "titer", con = con, incubation_exported = "40min"),
     "rendered for '20min'.*final <- FALSE")
 })
+
+# ---- QC report with incubation reads -------------------------------------------
+
+count_ <- function(html, pattern) lengths(regmatches(html, gregexpr(pattern, html)))
+
+test_that("QC report with two reads has a comparison and one block per read", {
+  skip_if_not(rmarkdown::pandoc_available())
+  path <- two_read_file_()
+  report <- suppressMessages(elisa_prep_run(FALSE, path, "titer", tissue = "serum",
+                                            incubation_exported = "20min"))
+  html <- paste(readLines(report, warn = FALSE), collapse = "\n")
+  expect_match(html, "Incubation comparison")
+  expect_match(html, "<h2>20min \\(exported\\)</h2>")
+  expect_match(html, "<h2>40min</h2>")
+  expect_equal(count_(html, "<h3>Completeness</h3>"), 2L)
+  expect_match(html, "Suggested read for titer")
+  expect_match(html, "Control wells")
+})
+
+test_that("compare_incubations = FALSE drops the comparison section", {
+  skip_if_not(rmarkdown::pandoc_available())
+  path <- two_read_file_()
+  report <- suppressMessages(elisa_prep_run(FALSE, path, "titer", tissue = "serum",
+                                            incubation_exported = "40min",
+                                            compare_incubations = FALSE))
+  html <- paste(readLines(report, warn = FALSE), collapse = "\n")
+  expect_no_match(html, "Incubation comparison")
+  expect_match(html, "<h2>40min \\(exported\\)</h2>")
+})
+
+test_that("QC report without incubation column keeps today's layout", {
+  skip_if_not(rmarkdown::pandoc_available())
+  path <- local_elisa_dir()
+  report <- suppressMessages(elisa_prep_run(FALSE, path, "restim", tissue = "spleen"))
+  html <- paste(readLines(report, warn = FALSE), collapse = "\n")
+  expect_equal(count_(html, "<h2>Completeness</h2>"), 1L)
+  expect_equal(count_(html, "<h3>Completeness</h3>"), 0L)
+  expect_no_match(html, "Incubation comparison|\\(exported\\)")
+})
