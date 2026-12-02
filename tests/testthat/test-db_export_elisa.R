@@ -9,7 +9,7 @@ seed_elisa_db <- function(con) {
 
 # Writes the data (default: the fixture) as a curated file's prep result plus a
 # fake QC report inside a temp data/ root; returns the loaded prep + data_dir.
-elisa_prep_in_root <- function(data = NULL, env = parent.frame()) {
+elisa_prep_in_root <- function(data = NULL, ..., env = parent.frame()) {
   data_dir <- withr::local_tempdir(.local_envir = env)
   folder <- file.path(data_dir, "26-1_exp", "raw", "ELISA")
   dir.create(folder, recursive = TRUE)
@@ -19,7 +19,7 @@ elisa_prep_in_root <- function(data = NULL, env = parent.frame()) {
   if (is.null(data)) {
     data <- suppressMessages(elisa_read_curated(path, tissue = "spleen"))
   }
-  suppressMessages(elisa_prep_save(data, path, "restim"))
+  suppressMessages(elisa_prep_save(data, path, "restim", ...))
   paths <- elisa_prep_paths_(path)
   dir.create(dirname(paths$qc))
   writeLines("<html></html>", paths$qc)
@@ -142,4 +142,45 @@ test_that("mice without end_date error before anything is written", {
 test_that("prep must come from elisa_prep_load()", {
   con <- local_test_db()
   expect_error(db_export_elisa(con, list(info = list())), "elisa_prep_load")
+})
+
+# ---- incubation reads ----------------------------------------------------------
+
+two_reads_ <- function() {
+  d <- fixture_data()
+  dplyr::bind_rows(
+    dplyr::mutate(d, incubation = "20min"),
+    dplyr::mutate(d, incubation = "40min", value = value * 2)
+  )
+}
+
+test_that("only the exported incubation is written", {
+  con <- local_test_db(); seed_elisa_db(con)
+  p <- elisa_prep_in_root(two_reads_(), incubation_exported = "20min")
+  expect_message(db_export_elisa(con, p$prep, data_dir = p$data_dir),
+                 "Exporting incubation '20min'")
+  stored <- dplyr::collect(db_query_elisa(con))
+  expect_equal(nrow(stored), nrow(fixture_data()))
+  expect_equal(sort(stored$value), sort(fixture_data()$value))
+  expect_false("incubation" %in% names(stored))
+})
+
+test_that("a single-read incubation column with NULL exported read exports all rows", {
+  con <- local_test_db(); seed_elisa_db(con)
+  p <- elisa_prep_in_root(dplyr::mutate(fixture_data(), incubation = "20min"))
+  expect_equal(p$prep$info$incubation_exported, "20min")
+  export_quiet(con, p$prep, data_dir = p$data_dir)
+  expect_equal(count_rows_(con, "elisa_measurements"), nrow(fixture_data()))
+})
+
+test_that("an exclusion for a sample only in the other read is unmatched, export succeeds", {
+  con <- local_test_db(); seed_elisa_db(con)
+  d <- dplyr::filter(two_reads_(), !(mouse_ID == "M2" & incubation == "20min"))
+  p <- elisa_prep_in_root(d, incubation_exported = "20min")
+  ex <- tibble::tibble(mouse_ID = "M2", reason = "bad plate")
+  expect_message(id <- db_export_elisa(con, p$prep, ex, data_dir = p$data_dir),
+                 "match no sample.*M2")
+  expect_false(is.null(id))
+  expect_equal(count_rows_(con, "elisa_measurements"),
+               sum(fixture_data()$mouse_ID != "M2"))
 })

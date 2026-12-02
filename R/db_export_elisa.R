@@ -18,6 +18,10 @@
 #' via `supersedes_import_id`). Exclusion rows matching no sample only give a
 #' message.
 #'
+#' If the data has an `incubation` column (several reads of one plate), only
+#' the rows of `info$incubation_exported` are exported, without the column;
+#' the other reads are not stored.
+#'
 #' @param con A `DBI` connection from [db_connect()].
 #' @param prep A prep result from [elisa_prep_load()].
 #' @param exclusions Optional tibble -- the meta workbook's `exclusions` sheet.
@@ -45,9 +49,10 @@ db_export_elisa <- function(con, prep, exclusions = NULL, data_dir = "data",
   }
   info <- prep$info
   root <- info$root
+  data <- elisa_export_incubation_(prep$data, info$incubation_exported)
 
   prepared <- prepare_sample_export_(
-    con, prep$data, exclusions, info$assay,
+    con, data, exclusions, info$assay,
     key = c("mouse_ID", "tissue", "collected_at", "analyte", "replicate"),
     key_label = "mouse_ID x tissue x date x analyte x replicate"
   )
@@ -91,4 +96,23 @@ db_export_elisa <- function(con, prep, exclusions = NULL, data_dir = "data",
     " sample(s) match an exclusion rule (stored, flagged on read)."
   )
   invisible(import_id)
+}
+
+# Internal: keep only the exported incubation read and drop the column. Data
+# without an `incubation` column is returned unchanged.
+elisa_export_incubation_ <- function(data, incubation_exported) {
+  if (!"incubation" %in% names(data)) return(data)
+  reads <- unique(as.character(data$incubation))
+  if (is.null(incubation_exported)) {
+    if (length(reads) > 1L) {
+      stop("The prep holds several incubation reads (", paste(reads, collapse = ", "),
+           ") but no `incubation_exported` -- rerun the prep script with it set.",
+           call. = FALSE)
+    }
+    incubation_exported <- reads
+  }
+  keep <- data$incubation %in% incubation_exported
+  message("Exporting incubation '", incubation_exported, "' (", sum(keep), " of ",
+          nrow(data), " rows; other reads not stored).")
+  dplyr::select(data[keep, , drop = FALSE], !"incubation")
 }
