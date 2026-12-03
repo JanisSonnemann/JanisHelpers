@@ -112,6 +112,16 @@ test_that("an empty sheet writes an empty set", {
   expect_equal(nrow(current_exclusion_rules_(con, "E1")), 0)
 })
 
+test_that("a header-only sheet read by meta_read() (0 x 0 tibble) writes an empty set", {
+  con <- local_test_db()
+  seed_exclusion_fixture(con)
+  suppressMessages(db_write_exclusions(con, ex_sheet, "E1"))
+  expect_warning(suppressMessages(id <- db_write_exclusions(con, tibble::tibble(), "E1")),
+                 "empty set")
+  expect_identical(id, 2L)
+  expect_equal(nrow(current_exclusion_rules_(con, "E1")), 0)
+})
+
 test_that("db_write_exclusions validates and writes nothing on error", {
   con <- local_test_db()
   seed_exclusion_fixture(con)

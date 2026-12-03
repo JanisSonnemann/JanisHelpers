@@ -55,6 +55,18 @@ test_that("meta_read() trims whitespace and drops empty rows/cols", {
   expect_true(all(!vapply(meta, function(x) all(is.na(x)), logical(1))))
 })
 
+test_that("meta_read() keeps the headers of a sheet without data rows", {
+  path <- withr::local_tempfile(fileext = ".xlsx")
+  writexl::write_xlsx(list(
+    meta = data.frame(mouse_ID = "A", group = "g1"),
+    exclusions = data.frame(mouse_ID = character(), reason = character(),
+                            tissue = character())
+  ), path)
+  ex <- meta_read(path)$exclusions
+  expect_equal(nrow(ex), 0)
+  expect_equal(names(ex), c("mouse_ID", "reason", "tissue"))
+})
+
 test_that("meta_annotate() left-joins data and meta on the by column", {
   data <- tibble::tibble(mouse_ID = c("A", "B"), value = c(1, 2))
   meta <- tibble::tibble(mouse_ID = c("A", "B"), sex = c("m", "f"))

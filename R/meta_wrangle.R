@@ -1,7 +1,9 @@
 is_posixct_ <- function(x) inherits(x, "POSIXct")
 
 meta_clean_sheet_ <- function(dat) {
-  dat <- janitor::remove_empty(dat, which = c("rows", "cols"))
+  dat <- janitor::remove_empty(dat, which = "rows")
+  # Without data rows every column counts as empty; keep the headers then.
+  if (nrow(dat) > 0) dat <- janitor::remove_empty(dat, which = "cols")
   dat <- janitor::clean_names(dat)
 
   if ("mouse_id" %in% names(dat)) {

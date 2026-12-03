@@ -276,13 +276,14 @@ normalise_exclusions_ <- function(exclusions) {
     collected_at = as.Date(character()), reason = character(),
     decided_on = as.Date(character())
   )
-  if (is.null(exclusions)) return(empty)
+  # A sheet without rows is an empty rule set whatever its columns (a
+  # header-only sheet may arrive as a 0 x 0 tibble).
+  if (is.null(exclusions) || nrow(exclusions) == 0) return(empty)
   missing_cols <- setdiff(c("mouse_ID", "reason"), names(exclusions))
   if (length(missing_cols) > 0) {
     stop("The exclusions sheet needs column(s): ",
          paste(missing_cols, collapse = ", "), ".", call. = FALSE)
   }
-  if (nrow(exclusions) == 0) return(empty)
 
   blank_na <- function(x) {
     x <- as.character(x)
