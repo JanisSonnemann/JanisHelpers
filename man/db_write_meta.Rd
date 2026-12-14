@@ -44,6 +44,11 @@ Column mapping (sheet -> \code{subjects}): \code{mouse_ID} -> \code{mouse_id}, \
 \code{end_date}. Optional columns: \code{early} (\code{yes}/\code{ja}/\code{y}/\code{x}/\code{true} -> \code{TRUE};
 empty/\code{no}/\code{nein}/\code{n}/\code{false} -> \code{FALSE}; anything else is an error) and
 \code{reason} -> \code{early_reason}.
+
+Required: \code{group} and at least one of \code{mouse_ID} / \code{id}. The other template
+columns may be absent (\code{\link[=meta_read]{meta_read()}} drops empty columns, e.g. \code{bmt_date}
+in an experiment without BMT); they are stored as \code{NA}, with a message
+naming them.
 }
 \examples{
 \dontrun{

@@ -260,6 +260,11 @@ db_write_assay <- function(con, assay_name, domain, description = NA_character_)
 #' empty/`no`/`nein`/`n`/`false` -> `FALSE`; anything else is an error) and
 #' `reason` -> `early_reason`.
 #'
+#' Required: `group` and at least one of `mouse_ID` / `id`. The other template
+#' columns may be absent ([meta_read()] drops empty columns, e.g. `bmt_date`
+#' in an experiment without BMT); they are stored as `NA`, with a message
+#' naming them.
+#'
 #' @param con A `DBI` connection from [db_connect()].
 #' @param meta The list returned by [meta_read()] (its `meta` element is
 #'   used), or the `meta` sheet itself.
@@ -280,17 +285,23 @@ db_write_meta <- function(con, meta, experiment_code,
   if (!is.data.frame(sheet)) {
     stop("`meta` must be meta_read() output or its `meta` sheet.", call. = FALSE)
   }
-  needed <- c("mouse_ID", "id", "cage", "line", "generation", "sex", "group",
-              "dob", "start_date", "bmt_date", "death_date")
-  missing_cols <- setdiff(needed, names(sheet))
-  if (length(missing_cols) > 0) {
-    stop(
-      "The meta sheet is missing template column(s): ",
-      paste(missing_cols, collapse = ", "),
-      " -- fix the workbook or use db_write_subjects() directly.",
-      call. = FALSE
-    )
+  # meta_read() drops empty columns, so an unused template column (e.g.
+  # bmt_date in an experiment without BMT) arrives absent: fill it with NA
+  if (!any(c("mouse_ID", "id") %in% names(sheet))) {
+    stop("The meta sheet needs a mouse_ID or id column.", call. = FALSE)
   }
+  if (!"group" %in% names(sheet)) {
+    stop("The meta sheet has no group column -- fix the workbook or use ",
+         "db_write_subjects() directly.", call. = FALSE)
+  }
+  optional <- c("cage", "line", "generation", "sex", "dob", "start_date",
+                "bmt_date", "death_date")
+  absent <- setdiff(optional, names(sheet))
+  if (length(absent) > 0) {
+    message("Not in the meta sheet (empty?), stored as NA: ",
+            paste(absent, collapse = ", "), ".")
+  }
+  sheet <- fill_missing_cols_(sheet, c("mouse_ID", "id", optional))
 
   no_key <- is.na(sheet$mouse_ID) & is.na(sheet$id)
   # fully blank rows are skipped; a row with other data but no key is an error

@@ -186,12 +186,37 @@ test_that("db_write_meta is idempotent", {
   expect_equal(DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM experiments")$n, 1)
 })
 
-test_that("db_write_meta lists every missing template column", {
+test_that("db_write_meta fills absent optional columns (e.g. no BMT) with NA", {
   con <- local_test_db()
   sheet <- meta_read(testthat::test_path("../fixtures/meta_minimal.xlsx"))$meta
+  # an empty column is dropped by meta_read(), so it arrives absent
   sheet <- dplyr::select(sheet, !c(line, bmt_date))
-  expect_error(db_write_meta(con, sheet, "26-1"), "line, bmt_date")
+  expect_message(db_write_meta(con, sheet, "26-1"), "line, bmt_date")
+  s <- DBI::dbGetQuery(con, "SELECT * FROM subjects WHERE mouse_id = '26-1-1'")
+  expect_true(is.na(s$bmt_date))
+  expect_true(is.na(s$mouse_strain))
+  expect_equal(s$end_date, as.Date("2026-06-15"))
+  expect_equal(DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM subjects")$n, 4)
+})
+
+test_that("db_write_meta needs mouse_ID or id, and group", {
+  con <- local_test_db()
+  sheet <- meta_read(testthat::test_path("../fixtures/meta_minimal.xlsx"))$meta
+  expect_error(db_write_meta(con, dplyr::select(sheet, !c(mouse_ID, id)), "26-1"),
+               "mouse_ID or id")
+  expect_error(db_write_meta(con, dplyr::select(sheet, !group), "26-1"), "group")
   expect_equal(DBI::dbGetQuery(con, "SELECT COUNT(*) AS n FROM experiments")$n, 0)
+})
+
+test_that("db_write_meta works with only one of mouse_ID / id", {
+  con <- local_test_db()
+  sheet <- meta_read(testthat::test_path("../fixtures/meta_minimal.xlsx"))$meta
+  sheet <- sheet[!is.na(sheet$mouse_ID), ]
+  suppressMessages(db_write_meta(con, dplyr::select(sheet, !id), "26-1"))
+  s <- DBI::dbGetQuery(con, "SELECT * FROM subjects")
+  expect_equal(nrow(s), nrow(sheet))
+  expect_true(all(is.na(s$mdc_id)))
+  expect_true(all(s$id_source == "mouse_ID"))
 })
 
 meta_sheet_ <- function(...) {
